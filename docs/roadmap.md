@@ -10,7 +10,7 @@ Status: ✅ done · 🔨 in progress · ⏳ next · 🧊 deferred · 🚫 blocke
   v0.4 adds the algorithm-owned `params` object, chuk-mlx as the primary
   batching algorithm, and the batch-invariance determinism rationale.
 
-## Stage 1 — Catalog core (spec §8.1) ✅ (registration pending data)
+## Stage 1 — Catalog core (spec §8.1) ✅
 
 - ✅ `chuk-datasets-core`: RFC 8785 canonicalization (§4.0 house rules),
   frozen forms `chuk-manifest-core-1` / `chuk-plan-params-1` /
@@ -25,10 +25,27 @@ Status: ✅ done · 🔨 in progress · ⏳ next · 🧊 deferred · 🚫 blocke
   (enforced by `scripts/check_coverage.py`, all 39 files passing; pg adapter
   coverage measured against real Postgres, not assumed) · Fly deploy on
   main. Deploy dir (`deploy/`).
-- ⏳ Register existing artifacts (v11 phase dumps, atlas eval stream,
-  CN-7/CN-8, lab-std-v1) — registration only; needs their shas at hand.
-- ⏳ First deploy: GitHub remote + repo secrets (`FLY_API_TOKEN`), Neon DB +
-  `fly secrets` (store URL, bootstrap token).
+- ✅ Registered existing artifacts, sourced from `cell80/experiments/{corpus-atlas,
+  cell-native-architectures}` and `v-tokenizers/v11/corpus` (not `tiny-model` — that repo
+  only held a derived vindex extract of the tokenizer): `tiny-model/v11-pretrain-phase1`,
+  `tiny-model/v11-pretrain-phase3`, `tiny-model/v11-eval-24m` (same bytes as the two phase
+  streams, registered under the spec's atlas-eval-24m eval role), `v11/corpus` (tokenizer
+  bench corpus, `format: text-files` in the envelope — not training data),
+  `cells/cn7-midtrain-corpus`, `cells/cn8-scratchpad-trace`, `cells/cn8-answer-token-matched`,
+  `cells/cn8-answer-example-matched` (all `format: jsonl` in the envelope — CN = Cell Native).
+  Also registered `tiny-model/tinystories-raw` (roneneldan/TinyStories, pinned HF revision
+  `f54c09fd23315a6f9c86f9dc80f725de7d8f9c64` — the `HUB_SHA` used throughout the v11/v12
+  funnel, 4 train shards + validation, `format: arrow`) and
+  `tiny-model/tinystories-midtrain-math` (same content_sha as `cells/cn7-midtrain-corpus` —
+  many-names-one-content dedup surfacing the CN-7 S2 "Tiny-GSM interleaved" math-word-problem
+  angle explicitly). Doubled as an end-to-end server check: create → version → content-address
+  → location → resolve, all confirmed working against the deployed Fly + Neon stack.
+  `lab-std-v1` is **not** registered: fully spec'd in `chuk-introspect-spec.md` but never
+  materialized as an actual file anywhere on disk — a real gap, not a registration task.
+- ✅ First deploy: GitHub remote already existed; Fly app `chuk-datasets` created, a new Neon
+  project provisioned, `fly secrets` set (`CHUK_DATASETS_STORE`,
+  `CHUK_DATASETS_BOOTSTRAP_ADMIN_TOKEN`), deployed with schema applied at boot, `FLY_API_TOKEN`
+  repo secret set so pushes to `main` auto-deploy per `ci.yml`. Live at chuk-datasets.fly.dev.
 
 ## Stage 2 — BatchPlan algorithm (spec §8.3) ✅
 
@@ -60,15 +77,69 @@ Status: ✅ done · 🔨 in progress · ⏳ next · 🧊 deferred · 🚫 blocke
   cache (tokenizer join + skip-filter checks refuse at registration, not on
   a worker).
 
-## Stage 3 — HF ingest (spec §8.2) 🚫 awaiting one decision
+## Stage 3 — HF ingest (spec §8.2) ✅
 
-- 🚫 Blocked on the §7.1 blessing: HF ingest likely requires the pinned Python
-  `datasets` version to reproduce streams bit-for-bit (the A0 residual is that
-  library's behavior). Needs the user's OK for a pinned-env Python *job*
-  (recipe artifact per P4; not a server component — Rust-first intact).
-- ⏳ Then: ingest job with `verified-2run` gate; staging prefix + atomic
-  promotion + sweeper; TinyStories re-ingest → **gate G0** (match A0 shas, or
-  the defined bisect/promote failure branch).
+- ✅ §7.1 blessing accepted: pinned-env Python ingest job (recipe artifact per
+  P4/P5; Rust-first/PIN-2 intact — the server has zero new Rust code for this
+  stage, per P5 the job orchestrates itself and just calls the existing HTTP
+  API to record outcomes).
+- ✅ `jobs/hf-ingest/` — new uv project (`datasets==3.2.0`, `sentencepiece==0.2.0`,
+  pinned to the *exact* versions `a0_manifest_run1.json` recorded, not just a
+  floor — HF `datasets` has changed streaming/shuffle internals across major
+  versions, which would confound the comparison below). `ingest_tinystories.py`
+  reproduces `corpus-atlas/a0_dump_stream.py`'s exact recipe with the one
+  change spec §7.1 calls for: `revision=HUB_SHA` (`f54c09fd23315a6f9c86f9dc80f725de7d8f9c64`,
+  the same hash `tiny-model/model/v11-train/train_tok2.py` already pins) now
+  pinned on the `load_dataset` call, closing the A0 residual. Writes to
+  `staging/<job_id>-<tag>/`, never a canonical location directly.
+  `verify_and_promote.py` automates the `verified-2run` assertion (the
+  original A0 script never actually enforced it, just described it) and the
+  G0 comparison; `sweep.py` deletes unpromoted staging dirs after 7 days,
+  gated on a `.promoted` marker file, logging before deletion.
+- ✅ **Gate G0 run for real, MATCH**: `stories_consumed` (60,191 / 30,452) and
+  per-phase sha256 came back byte-identical to the original A0 dump on the
+  *first* attempt — `883b483c...` (phase 1) and `bd0dd555...` (phase 3),
+  confirming both the `HUB_SHA` pin and the exact-version env pin were the
+  right fix for the unpinned-revision residual. Doubles as the spec's "third
+  independent A0 replication." `tiny-model/v11-pretrain-phase1` and
+  `-phase3`'s content records upgraded from `single-dump` → `verified-2run`
+  in place (new `v11-g0-verified` version rows registered alongside the
+  original `v1`, same `content_sha` — the many-versions-to-one-content dedup
+  pattern used throughout Stage 1, now demonstrating a real verification-tier
+  upgrade rather than just a naming alias).
+
+### Addendum — Rust-native HF datasets (2026-07-23)
+
+Explored whether Rust-first can be extended past the sanctioned Python
+ingest exception. Two standalone jobs (not Cargo workspace members — same
+recipe-artifact boundary as `jobs/hf-ingest/`), both shipped:
+
+- ✅ `jobs/hf-tokenize-rust/` — reads the local TinyStories arrow cache
+  directly (no Python), tokenizes via `v11-core` (pure Rust), registers
+  `tiny-model/v11-rust-tokenized-phase1`/`-phase3` as new derived datasets
+  (`derived_from` + `tokenizer_sha` lineage, envelope `tokenizer_impl:
+  v11-core-rust`). No historical bytes to match — ships clean.
+- ✅ `jobs/hf-ingest-rust/` — attempted the harder goal: bit-reproduce the
+  legacy A0 dump entirely in Rust. `src/numpy_rng.rs` is a from-scratch port
+  of NumPy's `default_rng` stack (`SeedSequence` entropy mixing, PCG64,
+  *and* — this took real reverse-engineering — the discovery that
+  `Generator.integers()` uses the Lemire bounded-draw algorithm while
+  `Generator.shuffle()` uses a completely different masked-rejection
+  algorithm (`random_interval`); the two are not interchangeable, confirmed
+  by output diverging until each was ported separately), every constant and
+  step pulled from NumPy's actual source and independently verified against
+  a real `numpy==2.4.6` install — golden vectors pinned in-tree
+  (`cargo test`), same convention as `chuk-mlx-token-budget`'s CPython
+  MT19937 tests. **Result: runs cleanly, does not byte-match the cataloged
+  A0 dumps** — diagnosed, not just asserted: `stories_consumed` differs
+  slightly (61,826/30,778 vs. 60,191/30,452), and
+  `examples/compare_encode.rs` directly confirms `v11-core` and legacy
+  `sentencepiece` produce matching token *counts* but different token *ids*
+  for the same text — an independently-built vocab assignment, not an RNG
+  bug (the RNG port itself is the part proven correct). Does not
+  auto-register to the catalog; an unexplained mismatch shouldn't land as if
+  verified. This was the honestly-scoped outcome going in — see each job's
+  README for detail.
 
 ## Stage 4 — Harness integration (spec §8.4, cross-repo)
 
@@ -111,4 +182,5 @@ Status: ✅ done · 🔨 in progress · ⏳ next · 🧊 deferred · 🚫 blocke
 ## Open PINs
 
 PIN-1 name/repo half-settled (own repo, this one) · PIN-5 archive backend ·
-PIN-6 formal close at harness E2 · §7.1 Python-ingest blessing (stage 3).
+PIN-6 formal close at harness E2. §7.1 Python-ingest blessing resolved
+2026-07-22 (Stage 3 shipped).

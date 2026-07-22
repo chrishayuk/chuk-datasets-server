@@ -1,0 +1,17 @@
+[project]
+name = "chuk-datasets-hf-ingest"
+version = "0.1.0"
+description = "Pinned-env HF ingest job (spec section 7.1, P4/P5) -- outside Rust-first by design."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    # Pinned to the exact versions the original A0 dump recorded
+    # (a0_manifest_run1.json env.{datasets,sentencepiece}) -- for a bit-for-bit
+    # reproduction attempt, matching the library version matters as much as
+    # the revision pin: HF `datasets` has changed streaming/shuffle internals
+    # across major versions, which would confound the G0 comparison.
+    "datasets==3.2.0",
+    "sentencepiece==0.2.0",
+    "huggingface_hub>=0.24",
+    "requests>=2.31",
+]

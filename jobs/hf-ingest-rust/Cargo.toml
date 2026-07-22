@@ -1,0 +1,22 @@
+[workspace]
+# Own workspace root, not a member of the parent chuk-datasets-server
+# workspace -- see jobs/hf-tokenize-rust/Cargo.toml for the rationale
+# (recipe artifacts live outside the Rust-first-gated CI build; this crate
+# also has a cross-repo path dep on v-tokenizers that CI can't resolve).
+
+[package]
+name = "chuk-datasets-hf-ingest-rust"
+version = "0.1.0"
+edition = "2021"
+description = "Rust-native HF ingest pipeline attempt -- NumPy-compatible (PCG64/SeedSequence) buffered-shuffle port + v11-core tokenization, compared against the cataloged A0 dumps. See docs/rust-version-datasets plan."
+
+[[bin]]
+name = "hf-ingest-rust"
+path = "src/main.rs"
+
+[dependencies]
+v11-core = { path = "../../../v-tokenizers/v11/core" }
+arrow = { version = "53", default-features = false, features = ["ipc"] }
+sha2 = "0.10"
+hex = "0.4"
+anyhow = "1"
