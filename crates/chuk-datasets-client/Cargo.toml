@@ -1,0 +1,20 @@
+[package]
+name = "chuk-datasets-client"
+description = "chuk-datasets worker client: resolve → fetch → verify → cache → refuse. Linked by the harness worker (chuk-compute-worker)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+chuk-datasets-core = { workspace = true }
+hex = { workspace = true }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots", "json"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+axum = { workspace = true }
+chuk-datasets-controlplane = { path = "../chuk-datasets-controlplane" }
+tokio = { workspace = true }

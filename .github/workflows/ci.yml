@@ -1,0 +1,115 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    name: clippy · test
+    runs-on: ubuntu-latest
+    # A throwaway Postgres so the store's Postgres adapter is exercised for
+    # real (the `pg_live` integration test); the sqlite adapter is covered
+    # in-process. Same pattern as gpu-training-harness.
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: chuktest
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install stable Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Cache cargo build
+        uses: Swatinem/rust-cache@v2
+
+      - name: Clippy (warnings are errors)
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Test
+        run: cargo test --workspace
+
+      # Determinism proof (docs/determinism.md): N runs across fresh
+      # processes, perturbed envs, and debug/release codegen must yield
+      # exactly 1 unique plan hash per configuration.
+      - name: Determinism proof
+        run: ./scripts/prove_determinism.sh 25
+
+      # Migrations-on-boot means "apply schema against real Postgres" IS the
+      # migration path: this step proves every deploy's schema application
+      # plus the Postgres adapter round-trip, before deploy ever runs.
+      - name: Test (postgres adapter + schema migration)
+        env:
+          CHUK_DATASETS_STORE: postgresql://postgres:test@localhost:5432/chuktest
+        run: cargo test -p chuk-datasets-controlplane pg_live -- --ignored
+
+  coverage:
+    name: coverage (≥90% lines per file, enforced)
+    runs-on: ubuntu-latest
+    # Postgres so the pg adapter's coverage is real, not 0% — the pg_live
+    # round-trip is merged into the same coverage run.
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: chuktest
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: llvm-tools-preview
+      - name: Cache cargo build
+        uses: Swatinem/rust-cache@v2
+      - name: Install cargo-llvm-cov
+        uses: taiki-e/install-action@cargo-llvm-cov
+      # Per-file gate (scripts/check_coverage.py): every file ≥90% lines,
+      # exclusions live in the script with a stated reason each.
+      - name: Coverage
+        run: |
+          cargo llvm-cov --no-report --workspace
+          CHUK_DATASETS_STORE=postgresql://postgres:test@localhost:5432/chuktest \
+            cargo llvm-cov --no-report -p chuk-datasets-controlplane --test store_roundtrip -- --ignored
+          cargo llvm-cov report --json | python3 scripts/check_coverage.py
+
+  # Production deploy to Fly: push to main only, gated on clippy + tests.
+  # The deployed app applies its own schema at boot against Neon
+  # (CHUK_DATASETS_STORE from fly secrets), so deploy = migration.
+  # Needs the FLY_API_TOKEN repo secret.
+  deploy:
+    name: fly deploy
+    needs: [check]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: superfly/flyctl-actions/setup-flyctl@master
+      - name: Deploy
+        run: flyctl deploy -c deploy/fly.toml --dockerfile deploy/Dockerfile --remote-only
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}

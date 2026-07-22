@@ -1,0 +1,25 @@
+# chuk-datasets control plane (spec §6).
+# Deploy from the repo root:
+#   fly deploy -c deploy/fly.toml --dockerfile deploy/Dockerfile
+
+app = "chuk-datasets"
+primary_region = "lhr"
+
+[env]
+# Catalog store is Neon (serverless Postgres), provided via `fly secrets` as
+#   CHUK_DATASETS_STORE=postgresql://…-pooler…?sslmode=require
+# so the control plane is stateless; schema applies idempotently at boot
+# (deploy = migration). Bytes live in R2, never on this box (spec: not a
+# byte proxy). R2 credentials land here when the presign path ships (PIN-6):
+#   fly secrets set CHUK_DATASETS_S3_ENDPOINT=… CHUK_DATASETS_S3_ACCESS_KEY_ID=… \
+#     CHUK_DATASETS_S3_SECRET_ACCESS_KEY=…
+# First-key mint on a fresh deploy:
+#   fly secrets set CHUK_DATASETS_BOOTSTRAP_ADMIN_TOKEN=…  (ignored once keys exist)
+CHUK_DATASETS_BIND = "0.0.0.0:8460"
+
+[http_service]
+internal_port = 8460
+force_https = true
+auto_stop_machines = "stop"
+auto_start_machines = true
+min_machines_running = 0

@@ -1,0 +1,13 @@
+[package]
+name = "chuk-datasets-core"
+description = "chuk-datasets identity core: RFC 8785 canonicalization, frozen hashed forms (manifest core, plan params, collections), batch-order fingerprint"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+hex = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+thiserror = { workspace = true }
