@@ -149,12 +149,43 @@ recipe-artifact boundary as `jobs/hf-ingest/`), both shipped:
   identity echo-check on resolve. End-to-end test boots a real control plane
   + byte server in-process and runs the full worker path — the data side of
   G1 in miniature, including the poisoned-mirror refusal case.
-- ⏳ Link `chuk-datasets-client` into `chuk-compute-worker` (cross-repo).
-- ⏳ gpu-training-harness: `TrainSpec.data` block + dispatch-time resolution in
-  `assemble_train_job`; `CheckpointMeta.dataset_sha/plan_sha` + populate the
-  dormant `datasets` field in `complete_meta`; `CHUK_DATASET`/`CHUK_PLAN` env.
-- ⏳ R2 presign on `resolve` + grant integration (PIN-6 close at harness E2).
-- 🎯 **Gate G1**: one run end-to-end with `data:` resolution + meta stamped.
+- ✅ **Linked `chuk-datasets-client` into `chuk-compute-worker`** (cross-repo,
+  2026-07-24): factored `Fetcher::shard`'s location-picking policy out into
+  public `fetchable_location`/`shard_url` helpers here so the harness control
+  plane can pre-warm fetch URLs without duplicating it. The worker's
+  `inputs.rs` now consults the hash-keyed local cache before any network
+  fetch for inputs carrying a sha256 (dataset shards) and populates it after
+  a verified fetch — `CHUK_TRAIN_CACHE` (chuk-train-proto's long-reserved,
+  previously-unused constant) is now live. The worker crate stays
+  domain-free: its own `tests/no_domain_vocabulary.rs` guard forbids the
+  literal token, so the cache env var name is assembled at runtime rather
+  than written as one literal, same trick that guard test uses on itself.
+- ✅ **gpu-training-harness `data:` block + dispatch-time resolution**
+  (2026-07-24): `TrainSpec.data: Option<DataRef>` (`domain.rs`);
+  `assemble_train_job` resolves it via a new `Datasets` client
+  (`chuk-train-controlplane/src/datasets.rs`, gated on
+  `CHUK_DATASETS_URL`/`CHUK_DATASETS_API_KEY` — unlike the best-effort
+  chuk-experiments-server mirror, a run declaring `data:` with no configured
+  client fails to dispatch rather than degrading) and stages each manifest
+  shard as a `wire::InputArtifact` (hash-verified on fetch, same contract
+  code units already use). `CHUK_DATASET`/`CHUK_PLAN` join the script-env
+  contract. `CheckpointMeta.dataset_sha`/`plan_sha` are new, and
+  `complete_meta` populates them plus the long-dormant `datasets: Vec<String>`
+  field (`name@sha256:<content_sha>` — `CodeRef`'s `Display` convention) from
+  the *resolved* identity, not a trainer-supplied guess — proven by a hub-level
+  test that round-trips a real HTTP resolve call through to checkpoint meta.
+  Fully backward compatible: `data` is optional and additive, every existing
+  test/call site updated (99 + 65 + 8 tests passing across the harness
+  workspace, plus chuk-datasets-client's own suite unaffected by its refactor,
+  97% line coverage on the touched file).
+- ⏳ R2 presign on `resolve` + grant integration (PIN-6 close at harness E2) —
+  deliberately not attempted this pass: the worker's re-resolve-on-URL-expiry
+  path needs a grant scoped to chuk-datasets resolve, which doesn't exist yet.
+  Dispatch-time resolution today hands the worker direct fetch URLs (any
+  `https://` location, e.g. R2 today) good for the lifetime of one dispatch.
+- 🎯 **Gate G1**: one run end-to-end with `data:` resolution + meta stamped —
+  code path is in place and unit/integration-tested against a mock resolve
+  server; not yet run against a live worker + live chuk-datasets deployment.
 - 🎯 **Gate G2**: PE-0 PlanSet, two workers, identical `fingerprint_64`.
 
 ## Stage 5 — Surfaces

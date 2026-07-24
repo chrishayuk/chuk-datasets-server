@@ -20,5 +20,5 @@ pub mod resolve;
 
 pub use cache::ContentCache;
 pub use error::ClientError;
-pub use fetch::Fetcher;
+pub use fetch::{fetchable_location, shard_url, Fetcher};
 pub use resolve::{Location, Manifest, ResolveClient, ResolvedContent, ResolvedPlan, Shard};
