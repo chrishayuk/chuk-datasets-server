@@ -160,6 +160,27 @@ recipe-artifact boundary as `jobs/hf-ingest/`), both shipped:
   domain-free: its own `tests/no_domain_vocabulary.rs` guard forbids the
   literal token, so the cache env var name is assembled at runtime rather
   than written as one literal, same trick that guard test uses on itself.
+  Follow-up fix same day: the refactor had let a cache hit skip the
+  shard-belongs-to-this-manifest check (content-addressing means the bytes
+  are still correct, but a caller passing a sha from the wrong manifest
+  would silently succeed instead of refusing) — `ensure_in_manifest` now
+  runs before the cache lookup, not just inside `shard_url`.
+- ✅ **Cross-repo CI/deploy fix** (2026-07-24): the path dependency above
+  (`../chuk-datasets-server/crates/chuk-datasets-client`, declared in the
+  harness's workspace `Cargo.toml`) only resolves when both repos sit as
+  local siblings — true for dev, not true on a bare GitHub Actions runner
+  or inside a Docker build context, which broke the harness's clippy/test
+  job and all three worker build targets on first push (`failed to load
+  manifest for dependency chuk-datasets-client`). Fixed on the harness side
+  (not this repo) by cloning this repo as a sibling in every CI job that
+  touches the Rust workspace, and — for the Fly deploy specifically —
+  widening the Docker build context to the parent directory so
+  `deploy/Dockerfile` can `COPY` both trees in. Verified against the real
+  x86_64 CI runner and Fly's remote builder, not just locally (a local
+  build on arm64 Docker Desktop initially misreported failure — musl-gcc
+  cross-compiling to `x86_64-unknown-linux-musl` under native arm64
+  Docker rejects `-m64`; forcing `--platform linux/amd64` reproduced the
+  real target and passed).
 - ✅ **gpu-training-harness `data:` block + dispatch-time resolution**
   (2026-07-24): `TrainSpec.data: Option<DataRef>` (`domain.rs`);
   `assemble_train_job` resolves it via a new `Datasets` client
@@ -175,9 +196,9 @@ recipe-artifact boundary as `jobs/hf-ingest/`), both shipped:
   the *resolved* identity, not a trainer-supplied guess — proven by a hub-level
   test that round-trips a real HTTP resolve call through to checkpoint meta.
   Fully backward compatible: `data` is optional and additive, every existing
-  test/call site updated (99 + 65 + 8 tests passing across the harness
-  workspace, plus chuk-datasets-client's own suite unaffected by its refactor,
-  97% line coverage on the touched file).
+  test/call site updated (211 tests passing across the harness workspace —
+  109 control plane + 64 worker + 23 wire + 15 proto — plus
+  chuk-datasets-client's own suite unaffected by its refactor).
 - ⏳ R2 presign on `resolve` + grant integration (PIN-6 close at harness E2) —
   deliberately not attempted this pass: the worker's re-resolve-on-URL-expiry
   path needs a grant scoped to chuk-datasets resolve, which doesn't exist yet.

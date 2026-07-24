@@ -20,7 +20,10 @@ chuk-mcp-server). Sibling of
   and `shuffle-shard-pack@1.0.0`; materialize-and-compare gate; determinism
   proof harness ([docs/determinism.md](docs/determinism.md)).
 - `crates/chuk-datasets-client` — worker client (linked by the harness's
-  `chuk-compute-worker`): resolve → fetch → verify → cache → refuse.
+  `chuk-compute-worker` and `chuk-train-controlplane`): resolve → fetch →
+  verify → cache → refuse. `fetchable_location`/`shard_url` are public so a
+  dispatcher (the harness control plane) can pre-warm fetch URLs without
+  duplicating the location-picking policy.
 - `crates/chuk-datasets-controlplane` — axum HTTP API (`/v1/…`, `resolve`),
   scoped bearer-key auth, and the store adapter seam:
   - `store/sqlite/` — local dev & tests (`sqlite::memory:` / `sqlite:file.db`)
