@@ -240,6 +240,14 @@ recipe-artifact boundary as `jobs/hf-ingest/`), both shipped:
   ADMIN-gated, transitive through collections.
 - 🧊 Live/dynamic serving (curriculum, RL) — out of scope until a consumer
   exists.
+- 🧊 Per-dataset visibility (public vs API-key-gated) — today a registered
+  dataset's fetchability is all-or-nothing at the location/bucket level (e.g.
+  `tiny-model/tinystories-raw`'s R2 location is a fully public `r2.dev` URL,
+  live-observed 2026-07-24 wiring the harness's `data:` block to a real
+  remote worker — there's no per-dataset gate in between). Should mirror the
+  scoped-API-key allocation chuk-train and chuk-experiments-server already do
+  per resource, rather than inventing a new access model; depends on the
+  Teams/OAuth role-ceiling key minting above.
 
 ## Open PINs
 
