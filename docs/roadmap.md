@@ -206,7 +206,17 @@ recipe-artifact boundary as `jobs/hf-ingest/`), both shipped:
   `https://` location, e.g. R2 today) good for the lifetime of one dispatch.
 - 🎯 **Gate G1**: one run end-to-end with `data:` resolution + meta stamped —
   code path is in place and unit/integration-tested against a mock resolve
-  server; not yet run against a live worker + live chuk-datasets deployment.
+  server. **Live local proof, 2026-07-24**: real
+  `chuk-datasets-controlplane` + real `chuk-train-controlplane` + a real
+  `chuk-compute-worker`, all separate processes talking real HTTP/WS, zero
+  mocks — a dataset registered end-to-end (create → version → content-address
+  → location), a `TrainSpec.data:` block resolved against it via the real
+  `/v1/resolve` call, the worker's real HTTP fetch of the shard confirmed in
+  the byte server's access log (not just the resolve metadata call), and all
+  four of a real run's checkpoints came back with `dataset_sha`/`datasets`
+  stamped from the *resolved* identity, matching the registered `content_sha`
+  exactly. Not yet run against the actual deployed chuk-datasets.fly.dev +
+  chuk-mcp-training.fly.dev.
 - 🎯 **Gate G2**: PE-0 PlanSet, two workers, identical `fingerprint_64`.
 
 ## Stage 5 — Surfaces
