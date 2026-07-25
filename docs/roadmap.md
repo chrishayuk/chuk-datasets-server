@@ -249,6 +249,73 @@ recipe-artifact boundary as `jobs/hf-ingest/`), both shipped:
   per resource, rather than inventing a new access model; depends on the
   Teams/OAuth role-ceiling key minting above.
 
+## First-key minting — the one-way door (2026-07-25)
+
+**Status: deliberately not walked through.** No keys exist today, and
+`auth.rs` opens reads exactly while that remains true:
+
+```rust
+if scope == Scope::Read && !any_keys { return Ok(()); }
+```
+
+Minting the first key is **irreversible in effect**: `any_keys` flips, anonymous
+reads close catalog-wide, and every consumer needs a credential from that moment.
+Known consumers today:
+
+| consumer | how it reads | breaks on first key? |
+|---|---|---|
+| v-tokenizers CI, `Dataset catalog in sync` | unauthenticated `register.py verify` | **yes** |
+| ↳ the same job on **fork PRs** | unauthenticated, by design | **yes, and unfixably** — a fork cannot read repo secrets |
+| chuk-train `data:` resolution | `CHUK_DATASETS_API_KEY` on the CP | already broken (stale key, 401) |
+| ad-hoc `curl` / dashboards | unauthenticated | yes |
+
+The fork-PR row is the one that matters. v-tokenizers' CI comments the intent
+explicitly — *"reads are open on chuk-datasets, so CI needs no secret and a fork
+PR runs this identically"* — and a repo secret cannot restore that. So minting a
+key does not merely add a config step; it permanently removes the ability of an
+outside contributor to run that job.
+
+**Therefore: writes that do not need automation should use the bootstrap admin
+token, which grants any scope while `any_keys` is false and mints nothing.**
+Registration from a human's shell is exactly that case.
+
+### What actually forces the door open
+
+Only unattended write access. Concretely: a CI job that registers rather than
+verifies, or the harness resolving `data:` blocks against a key of its own. Until
+one of those is real, minting buys nothing and costs the fork-PR property.
+
+### Sequenced plan, cheapest-reversible first
+
+1. **Register `tiny-model/mathonly-midtrain` with the bootstrap token.**
+   Nothing else changes; `any_keys` stays false. Spec drafted and dry-run clean
+   in `tinystories-train-video/datasets.json` (2 files, 29,477,059 B,
+   content_sha `5a2d98b92889652a…`). ⬅ *next action*
+2. **Decide the fork-PR question before anything mints.** Two honest options,
+   and the second is better than papering over the first:
+   - accept that the job needs a secret and skip it for forks; or
+   - add a **read-only public surface** (or per-dataset public visibility — see
+     the deferred item above, which this is really a special case of) so reads
+     survive key minting. Server change, not config.
+3. **Only then** mint scoped keys, read first, and verify each consumer green
+   while reads are still open — so the wiring is proven before it is
+   load-bearing.
+4. **Re-point `run_mathonly_unit.sh` at the registered artifact** instead of
+   rebuilding the corpus per dispatch. Needs the harness `data:` path working,
+   which needs step 3.
+
+### Why register a regenerable artifact at all
+
+`tiny-model/mathonly-midtrain` is deterministic from `--seed 90`, so a worker can
+rebuild it rather than fetch it — which is what it does today. Registering it is
+still worth doing: determinism is a *claim*, content-addressing is a *check*, and
+that corpus changed four times in one day while its shape was being settled. Every
+worker rebuilding "the same" corpus is precisely the situation where a silent
+divergence costs a training run.
+
+Dead versions accumulating is fine and expected — versions are the unit of
+identity, and superseding one is a normal registration, not a cleanup.
+
 ## Open PINs
 
 PIN-1 name/repo half-settled (own repo, this one) · PIN-5 archive backend ·
